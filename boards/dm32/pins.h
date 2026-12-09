@@ -7,6 +7,7 @@
 #define PIN_FD_CLK		0x07	// FD6818 serial clock (bit-banged)
 #define PIN_FD_DATA		0x08	// FD6818 serial data, bidirectional
 #define PIN_GPS_RXD		0x09	// UART1 RXD (peripheral)
+#define PIN_GPS_TXD		0x0A	// UART1 TXD (PTA10, IO_DIPLEX0 bit 10 = 0; test probe)
 #define PIN_LCD_BACKLIGHT	0x0F	// GPIO or PWM0, high = on
 #define PIN_POWER_SWITCH	0x10	// 1 = knob turned off
 #define PIN_POWER_LATCH		0x11	// 1 = stay on

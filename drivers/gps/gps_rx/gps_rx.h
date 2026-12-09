@@ -22,6 +22,8 @@ typedef enum {
 
 // A checksum-valid sentence ("$...*hh", no CR / LF), valid only during the call
 typedef void (*gps_rx_sentence_fn)(const char *s, uint8_t len, uint32_t now_ms);
+// Optional raw byte tap called for every byte popped from the ring (for binary GNSS replies alongside NMEA)
+typedef void (*gps_rx_byte_fn)(uint8_t c);
 
 typedef struct {
 	volatile uint8_t ring[GPS_RX_RING];
@@ -40,6 +42,8 @@ void gps_rx_byte(gps_rx_t *g, uint8_t c);
 void gps_rx_error(gps_rx_t *g);
 // From the task: everything received so far through the line framing, each valid sentence to fn (may be NULL)
 gps_rx_state_t gps_rx_poll(gps_rx_t *g, uint32_t now_ms, gps_rx_sentence_fn fn);
+// Same as gps_rx_poll, also passing each raw byte to tap (may be NULL) before NMEA framing
+gps_rx_state_t gps_rx_poll_tap(gps_rx_t *g, uint32_t now_ms, gps_rx_sentence_fn fn, gps_rx_byte_fn tap);
 // For diagnostics: valid sentences, bad ones (checksum, length, UART errors, ring overflow), bytes received
 void gps_rx_counts(const gps_rx_t *g, uint32_t *good, uint32_t *bad, uint32_t *bytes);
 

@@ -389,6 +389,9 @@ void hrc_host_uart_loader_div(void);
 // Weak, called from the receive interrupt for every character (error: the UART flagged it)
 void hrc_host_uart_rx_tap(uint8_t b, bool error);
 void hrc_host_uart_put_polled(const char *s);	// interrupts off, no RTOS: the fault trace (irq.c)
+// Print plain text to the host UART only if no host traffic has been received yet (safe for a plain serial terminal
+// without colliding with debuglink / CPS / hotspot frames)
+void hrc_host_uart_print_if_idle(const char *s);
 uint32_t hrc_host_uart_overruns(void);	// bytes lost because the receive ring was full
 uint32_t hrc_host_uart_line_errors(void);	// characters the UART flagged (its FIFO overran, framing, parity)
 // When the last byte without a line error arrived (hal_millis()); false if none has yet. A board whose PTT shares the
@@ -411,6 +414,8 @@ void hrc_host_uart_traffic(hrc_uart_traffic_t *t);
 // marked it bad (parity, framing, break; not a FIFO overrun, which lost an earlier one), then the line-status and busy-detect interrupts cleared; returns
 // how many came
 void hrc_uart_setup(uint32_t base, uint32_t baud);
+bool hrc_uart_try_setup(uint32_t base, uint32_t baud);
+void hrc_uart_drain_tx(uint32_t base);
 void hrc_uart_rx_irq(uint32_t base, bool on);
 void hrc_uart_rx_clear(uint32_t base);	// drain the RX FIFO, clear line status and busy-detect
 uint32_t hrc_uart_rx_isr(uint32_t base, void (*rx)(uint8_t c, bool flagged));
@@ -445,8 +450,52 @@ typedef struct {
 	uint8_t power_pin;	// GPIO that switches the module's supply
 	bool power_on_level;	// the level on power_pin that powers the module
 	uint32_t rxd_mux_clear;	// IO_DIPLEX0 bits cleared to give the RXD pad to the UART; 0 = the board's io init has
+	uint32_t txd_mux_clear;	// IO_DIPLEX0 bits cleared to give the TXD pad to the UART; non-zero runs the TX/baud/eph probe
 } hrc_gps_cfg_t;
+
+typedef enum {
+	HRC_GPST_IDLE = 0,
+	HRC_GPST_RX_WAIT,
+	HRC_GPST_TALK,
+	HRC_GPST_BAUD,
+	HRC_GPST_EPH,
+	HRC_GPST_DONE,
+	HRC_GPST_NO_GPS,
+} hrc_gpst_state_t;
+
+typedef enum {
+	HRC_GPST_RES_PENDING = 0,
+	HRC_GPST_RES_OK,
+	HRC_GPST_RES_NAK,
+	HRC_GPST_RES_FAIL,
+	HRC_GPST_RES_SKIP,
+} hrc_gpst_res_t;
+
+typedef struct {
+	uint8_t state;		// hrc_gpst_state_t
+	uint8_t talk_res;	// hrc_gpst_res_t: $PCAS06 / CFG-PRT reply
+	uint8_t baud_res;	// hrc_gpst_res_t: higher baud rate switch
+	uint8_t aid_res;	// hrc_gpst_res_t: CASIC AID-INI upload
+	uint8_t eph_res;	// hrc_gpst_res_t: CASIC MSG-GPSEPH upload
+	uint8_t txt_seen;	// $GPTXT / $GNTXT replies seen
+	uint8_t cfg_prt_seen;	// CASIC CFG-PRT replies seen
+	uint8_t cfg_prt_proto;	// protoMask from CFG-PRT
+	uint32_t cfg_prt_baud;	// baudRate from CFG-PRT
+	uint32_t active_baud;	// active UART baud rate
+	uint32_t baud_nmea;	// valid NMEA sentences heard at the higher baud rate
+	uint32_t tx_bytes;	// total bytes transmitted to GPS UART
+	uint32_t tx_stalls;	// UART TX FIFO stalls
+	uint32_t casic_rx;	// valid CASIC binary frames received
+	uint32_t casic_ack;	// CASIC ACK-ACK frames received
+	uint32_t casic_nak;	// CASIC ACK-NAK frames received
+	uint32_t casic_bad_ck;	// CASIC bad checksums
+	char sw[24];		// SW=... from $PCAS06,0
+	char hw[24];		// HW=... from $PCAS06,1
+	char last_txt[28];	// last $xxTXT text seen
+} hrc_gps_probe_report_t;
+
 void hrc_gps_init(const hrc_gps_cfg_t *cfg);
+void hrc_gps_probe_report(hrc_gps_probe_report_t *out);
 extern const hal_gps_t hrc_gps;	// board_t.gps: once heard, the module's power follows the setting
 extern const hal_rtc_t hrc_rtc;	// board_t.rtc: the SoC RTC on I2C2 (rtc_hrc.c; hardware-dm32.md 3.3), for a radio with a backup cell
 

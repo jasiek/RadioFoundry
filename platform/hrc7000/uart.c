@@ -103,6 +103,18 @@ void hrc_uart_setup(uint32_t base, uint32_t baud)
 	(void)hrc_uart_format(base, hrc_uart_div(HRC_APB_HZ, baud));
 }
 
+bool hrc_uart_try_setup(uint32_t base, uint32_t baud)
+{
+	return hrc_uart_format(base, hrc_uart_div(HRC_APB_HZ, baud)) != 0u;
+}
+
+void hrc_uart_drain_tx(uint32_t base)
+{
+	// LSR bit 6 (TEMT): TX holding register and shifter both empty; bounded so a stalled UART never hangs
+	for (uint32_t n = 2000000u; n != 0u && (UB(base, UART_LSR) & 0x40u) == 0u; n--) {
+	}
+}
+
 void hrc_uart_rx_irq(uint32_t base, bool on)
 {
 	UB(base, UART_IER) = on ? IER_RX : 0;
@@ -410,6 +422,22 @@ void hrc_host_uart_put_polled(const char *s)
 		n++;
 	}
 	(void)put((const uint8_t *)s, n, false);
+}
+
+void hrc_host_uart_print_if_idle(const char *s)
+{
+	if (!started || rx_bytes != 0u || tx_busy || s == NULL) {
+		return;
+	}
+	size_t n = 0;
+	while (s[n] != 0) {
+		n++;
+	}
+	if (n == 0u) {
+		return;
+	}
+	volatile uint32_t stalls = 0;
+	(void)hrc_uart_write(HOST_BASE, (const uint8_t *)s, n, &stalls);
 }
 
 uint32_t hrc_host_uart_overruns(void)

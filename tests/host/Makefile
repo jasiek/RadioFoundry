@@ -720,7 +720,7 @@ run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest
 
 # The SKY72310 synthesizer's divider words against the data sheet and a register model, the HR_C5000 variant of the
 # HR_C6000 driver, and the GPS NMEA line framing and receive ring the GPS drivers share
-TESTS   += sky72310Test hrc5000Test nmeaLineTest gpsRxTest
+TESTS   += sky72310Test hrc5000Test nmeaLineTest gpsRxTest casicProbeTest
 
 sky72310Test: sky72310Test.c $(ROOT)/drivers/rf/sky72310/sky72310.c $(ROOT)/drivers/rf/sky72310/sky72310.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ sky72310Test.c $(ROOT)/drivers/rf/sky72310/sky72310.c
@@ -745,6 +745,12 @@ gpsRxTest: gpsRxTest.c $(ROOT)/drivers/gps/gps_rx/gps_rx.c $(ROOT)/drivers/gps/g
            $(ROOT)/drivers/gps/nmea_line/nmea_line.c $(ROOT)/drivers/gps/nmea_line/nmea_line.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ gpsRxTest.c $(ROOT)/drivers/gps/gps_rx/gps_rx.c \
 		$(ROOT)/drivers/gps/nmea_line/nmea_line.c
+
+casicProbeTest: casicProbeTest.c $(ROOT)/drivers/gps/gps_rx/casic_probe.c $(ROOT)/drivers/gps/gps_rx/casic_probe.h \
+                $(ROOT)/drivers/gps/gps_rx/gps_rx.c $(ROOT)/drivers/gps/gps_rx/gps_rx.h \
+                $(ROOT)/drivers/gps/nmea_line/nmea_line.c $(ROOT)/drivers/gps/nmea_line/nmea_line.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ casicProbeTest.c $(ROOT)/drivers/gps/gps_rx/casic_probe.c \
+		$(ROOT)/drivers/gps/gps_rx/gps_rx.c $(ROOT)/drivers/gps/nmea_line/nmea_line.c
 
 # The GPS rate hunt (drivers/gps/gps_rx/gps_baud.c) with canned NMEA
 TESTS   += gpsBaudTest
@@ -779,12 +785,13 @@ adckeysTest: adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c $(ROOT)/drive
 	$(CC) $(CFLAGS) -Wshadow -o $@ adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c
 
 run: run-chips
-run-chips: sky72310Test hrc5000Test sctTest nmeaLineTest gpsRxTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
+run-chips: sky72310Test hrc5000Test sctTest nmeaLineTest gpsRxTest casicProbeTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
 	./sky72310Test
 	./hrc5000Test
 	./sctTest
 	./nmeaLineTest
 	./gpsRxTest
+	./casicProbeTest
 	./gpsBaudTest
 	./gpsSetupTest
 	./gpsPowerTest

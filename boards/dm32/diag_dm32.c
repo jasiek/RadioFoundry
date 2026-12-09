@@ -40,11 +40,98 @@ static void put_x(out_t *o, uint32_t v, int digits)
 	}
 }
 
+#if CONFIG_GPS
+static const char *gpst_state_str(uint8_t s)
+{
+	switch (s) {
+	case HRC_GPST_RX_WAIT: return "RXWAIT";
+	case HRC_GPST_TALK:    return "TALK";
+	case HRC_GPST_BAUD:    return "BAUD";
+	case HRC_GPST_EPH:     return "EPH";
+	case HRC_GPST_DONE:    return "DONE";
+	case HRC_GPST_NO_GPS:  return "NOGPS";
+	default:               return "IDLE";
+	}
+}
+
+static const char *gpst_res_str(uint8_t r)
+{
+	switch (r) {
+	case HRC_GPST_RES_OK:   return "OK";
+	case HRC_GPST_RES_NAK:  return "NAK";
+	case HRC_GPST_RES_FAIL: return "FAIL";
+	case HRC_GPST_RES_SKIP: return "SKIP";
+	default:                return "...";
+	}
+}
+#endif
+
 bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 {
 	if (len == 0) {
 		return false;
 	}
+	out_t o = { buf, buf + len - 1 };
+#if CONFIG_GPS
+	// Put the GPS TX / baud / ephemeris probe lines first so page 1 of Settings > Diagnostics shows them at once
+	if (i < 5u) {
+		hrc_gps_probe_report_t g;
+		hrc_gps_probe_report(&g);
+		switch (i) {
+		case 0:
+			put(&o, "gpst ");
+			put(&o, gpst_state_str(g.state));
+			put(&o, " @");
+			put_u(&o, g.active_baud);
+			break;
+		case 1:
+			put(&o, "talk ");
+			put(&o, gpst_res_str(g.talk_res));
+			put(&o, " txt:");
+			put_u(&o, g.txt_seen);
+			put(&o, " prt:");
+			put_u(&o, g.cfg_prt_seen);
+			put(&o, " t");
+			put_u(&o, g.tx_bytes);
+			break;
+		case 2:
+			put(&o, "baud ");
+			put(&o, gpst_res_str(g.baud_res));
+			put(&o, " ");
+			put_u(&o, g.active_baud);
+			put(&o, " n");
+			put_u(&o, g.baud_nmea);
+			break;
+		case 3:
+			put(&o, "aid ");
+			put(&o, gpst_res_str(g.aid_res));
+			put(&o, " eph ");
+			put(&o, gpst_res_str(g.eph_res));
+			break;
+		default:
+			put(&o, "cas ");
+			put_u(&o, g.casic_rx);
+			put(&o, " a");
+			put_u(&o, g.casic_ack);
+			put(&o, " n");
+			put_u(&o, g.casic_nak);
+			if (g.sw[0] != '\0') {
+				put(&o, " ");
+				put(&o, g.sw);
+			} else if (g.hw[0] != '\0') {
+				put(&o, " ");
+				put(&o, g.hw);
+			} else if (g.last_txt[0] != '\0') {
+				put(&o, " ");
+				put(&o, g.last_txt);
+			}
+			break;
+		}
+		*o.p = '\0';
+		return true;
+	}
+	i = (uint8_t)(i - 5u);
+#endif
 #if CONFIG_DMR
 	// The DMR modem counters first (bring-up), then the board readings
 	if (i < HRC_DMR_DIAG_LINES) {
@@ -52,7 +139,6 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 	}
 	i -= HRC_DMR_DIAG_LINES;
 #endif
-	out_t o = { buf, buf + len - 1 };
 	dm32_radio_diag_t d;
 	switch (i) {
 	case 0:

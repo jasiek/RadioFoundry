@@ -31,12 +31,15 @@ void gps_rx_error(gps_rx_t *g)
 	g->uart_errors++;
 }
 
-gps_rx_state_t gps_rx_poll(gps_rx_t *g, uint32_t now_ms, gps_rx_sentence_fn fn)
+gps_rx_state_t gps_rx_poll_tap(gps_rx_t *g, uint32_t now_ms, gps_rx_sentence_fn fn, gps_rx_byte_fn tap)
 {
 	bool found = false;
 	while (g->tail != g->head) {
 		uint8_t c = g->ring[g->tail];
 		g->tail = (uint16_t)((g->tail + 1u) % GPS_RX_RING);
+		if (tap != NULL) {
+			tap(c);
+		}
 		if (!nmea_line_feed(&g->line, c)) {
 			continue;
 		}
@@ -55,6 +58,11 @@ gps_rx_state_t gps_rx_poll(gps_rx_t *g, uint32_t now_ms, gps_rx_sentence_fn fn)
 		return GPS_RX_PRESENT;
 	}
 	return (uint32_t)(now_ms - g->start_ms) >= g->listen_ms ? GPS_RX_ABSENT : GPS_RX_LISTENING;
+}
+
+gps_rx_state_t gps_rx_poll(gps_rx_t *g, uint32_t now_ms, gps_rx_sentence_fn fn)
+{
+	return gps_rx_poll_tap(g, now_ms, fn, NULL);
 }
 
 void gps_rx_counts(const gps_rx_t *g, uint32_t *good, uint32_t *bad, uint32_t *bytes)

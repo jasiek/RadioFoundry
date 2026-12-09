@@ -271,12 +271,13 @@ static const hrc_flash_cfg_t flash_cfg = {
 };
 
 #if CONFIG_GPS
-// The ATGM336H on UART1; PTA9 is UART1's RXD from io_init
+// The ATGM336H on UART1; PTA9 is UART1's RXD from io_init, PTA10 (bit 10) muxed to UART1 TXD for the TX/baud/eph probe
 static const hrc_gps_cfg_t gps_cfg = {
 	.uart_base = UART1_BASE,
 	.irq = IRQ_UART1,
 	.power_pin = PIN_GPS_POWER,
 	.power_on_level = GPS_POWER_ON_LEVEL,
+	.txd_mux_clear = (1u << 10),
 };
 #endif
 
