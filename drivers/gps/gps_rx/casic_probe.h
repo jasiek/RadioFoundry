@@ -82,8 +82,11 @@ typedef struct {
 uint32_t casic_checksum(uint8_t cls, uint8_t id, const uint8_t *payload, uint16_t len);
 size_t casic_build_frame(uint8_t *out, size_t cap, uint8_t cls, uint8_t id, const uint8_t *payload, uint16_t len);
 size_t casic_build_cfg_prt_query(uint8_t *out, size_t cap);
-size_t casic_build_aid_ini(uint8_t *out, size_t cap, double lat_deg, double lon_deg, double alt_m,
-	uint16_t gps_week, double tow_s);
+// Convert UTC Unix seconds to GPS week and time-of-week (adds GPS-UTC leap seconds); false if before GPS epoch
+bool casic_unix_to_gps_time(int64_t unix_s, uint16_t *gps_week, double *tow_s);
+// Build CASIC AID-INI (0x0B 0x01, 56-byte payload); sets pos+LLA flags only when pos_valid is true
+size_t casic_build_aid_ini(uint8_t *out, size_t cap, bool pos_valid, double lat_deg, double lon_deg, double alt_m,
+	uint16_t gps_week, double tow_s, float time_acc_s);
 size_t casic_build_gpseph_test(uint8_t *out, size_t cap, uint8_t svid, uint16_t gps_week, uint32_t toe_s);
 
 void casic_rx_init(casic_rx_t *rx);

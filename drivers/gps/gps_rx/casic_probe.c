@@ -63,19 +63,43 @@ size_t casic_build_cfg_prt_query(uint8_t *out, size_t cap)
 	return casic_build_frame(out, cap, CASIC_CLS_CFG, CASIC_ID_CFG_PRT, NULL, 0);
 }
 
-size_t casic_build_aid_ini(uint8_t *out, size_t cap, double lat_deg, double lon_deg, double alt_m,
-	uint16_t gps_week, double tow_s)
+#define GPS_EPOCH_UNIX		315964800LL	// 1980-01-06 00:00:00 UTC
+#define GPS_LEAP_SECONDS	18LL		// GPS - UTC leap seconds (current since 2017-01-01)
+#define GPS_WEEK_SECONDS	604800LL
+
+bool casic_unix_to_gps_time(int64_t unix_s, uint16_t *gps_week, double *tow_s)
+{
+	int64_t gps_s = unix_s - GPS_EPOCH_UNIX + GPS_LEAP_SECONDS;
+	if (gps_s < 0) {
+		return false;
+	}
+	int64_t week = gps_s / GPS_WEEK_SECONDS;
+	if (week > 0xFFFFLL) {
+		return false;
+	}
+	if (gps_week != NULL) {
+		*gps_week = (uint16_t)week;
+	}
+	if (tow_s != NULL) {
+		*tow_s = (double)(gps_s % GPS_WEEK_SECONDS);
+	}
+	return true;
+}
+
+size_t casic_build_aid_ini(uint8_t *out, size_t cap, bool pos_valid, double lat_deg, double lon_deg, double alt_m,
+	uint16_t gps_week, double tow_s, float time_acc_s)
 {
 	uint8_t p[CASIC_AID_INI_LEN];
 	memset(p, 0, sizeof(p));
 	float clk_drift = 0.0f;
-	float pos_acc_m = 50000.0f;	// coarse 50 km position accuracy for probe
-	float time_acc_s = 10.0f;	// coarse 10 s time accuracy
+	float pos_acc_m = pos_valid ? 1000.0f : 0.0f;
 	float drift_acc = 0.0f;
 
-	memcpy(p + 0, &lat_deg, 8);
-	memcpy(p + 8, &lon_deg, 8);
-	memcpy(p + 16, &alt_m, 8);
+	if (pos_valid) {
+		memcpy(p + 0, &lat_deg, 8);
+		memcpy(p + 8, &lon_deg, 8);
+		memcpy(p + 16, &alt_m, 8);
+	}
 	memcpy(p + 24, &tow_s, 8);
 	memcpy(p + 32, &clk_drift, 4);
 	memcpy(p + 36, &pos_acc_m, 4);
@@ -84,7 +108,8 @@ size_t casic_build_aid_ini(uint8_t *out, size_t cap, double lat_deg, double lon_
 	// p[48..51] reserved = 0
 	wr_le16(p + 52, gps_week);
 	p[54] = 0u;	// time source: GPS
-	p[55] = 0x23u;	// bit 0: pos valid, bit 1: time valid, bit 5: LLA coordinates
+	// bit 0: pos valid, bit 1: time valid, bit 5: LLA coordinates
+	p[55] = pos_valid ? 0x23u : 0x02u;
 	return casic_build_frame(out, cap, CASIC_CLS_AID, CASIC_ID_AID_INI, p, sizeof(p));
 }
 

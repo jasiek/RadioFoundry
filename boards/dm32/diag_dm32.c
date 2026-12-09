@@ -107,6 +107,7 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 			put(&o, gpst_res_str(g.aid_res));
 			put(&o, " eph ");
 			put(&o, gpst_res_str(g.eph_res));
+			put(&o, g.rtc_ok ? " rtc:Y" : " rtc:N");
 			break;
 		default:
 			put(&o, "cas ");

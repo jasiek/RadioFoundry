@@ -57,8 +57,18 @@ int main(void)
 	static const uint8_t expect_prt_q[10] = { 0xBA, 0xCE, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x06, 0x00 };
 	CHECK(memcmp(buf, expect_prt_q, sizeof(expect_prt_q)) == 0);
 
-	// 3. Round-trip AID-INI (56-byte payload) through casic_rx_byte
-	n = casic_build_aid_ini(buf, sizeof(buf), 52.2297, 21.0122, 110.0, 2448u, 12345.0);
+	// 3. Unix UTC -> GPS week / TOW conversion (with +18 s leap-second offset)
+	uint16_t wk = 0;
+	double tow = 0.0;
+	CHECK(!casic_unix_to_gps_time(0, &wk, &tow));
+	CHECK(!casic_unix_to_gps_time(315964781LL, &wk, &tow));
+	CHECK(casic_unix_to_gps_time(315964800LL, &wk, &tow) && wk == 0u && tow == 18.0);
+	// 2026-12-06 00:00:00 UTC = 315964800 + 2448 * 604800 = 1796515200
+	CHECK(casic_unix_to_gps_time(1796515200LL - 18LL, &wk, &tow) && wk == 2448u && tow == 0.0);
+	CHECK(casic_unix_to_gps_time(1796515200LL + 12345LL, &wk, &tow) && wk == 2448u && tow == 12363.0);
+
+	// 4. Round-trip AID-INI (56-byte payload) both with position and time-only (RTC hint without position)
+	n = casic_build_aid_ini(buf, sizeof(buf), true, 52.2297, 21.0122, 110.0, wk, tow, 2.0f);
 	CHECK(n == 66u);
 	CHECK(buf[0] == 0xBAu && buf[1] == 0xCEu);
 	CHECK(buf[2] == 56u && buf[3] == 0u);
@@ -75,6 +85,16 @@ int main(void)
 		}
 	}
 	CHECK(got && f.cls == CASIC_CLS_AID && f.id == CASIC_ID_AID_INI && f.len == 56u && rx.good_frames == 1u);
+
+	n = casic_build_aid_ini(buf, sizeof(buf), false, 0.0, 0.0, 0.0, wk, tow, 2.0f);
+	CHECK(n == 66u && buf[6 + 55] == 0x02u);	// time-only flag (no fake Null Island position)
+	got = false;
+	for (size_t i = 0; i < n; i++) {
+		if (casic_rx_byte(&rx, buf[i], &f)) {
+			got = true;
+		}
+	}
+	CHECK(got && f.cls == CASIC_CLS_AID && f.id == CASIC_ID_AID_INI && rx.good_frames == 2u);
 
 	// 4. Round-trip MSG-GPSEPH test frame (72-byte payload) and verify word[0] check word
 	n = casic_build_gpseph_test(buf, sizeof(buf), 1u, 2448u, 14400u);
@@ -93,7 +113,7 @@ int main(void)
 			got = true;
 		}
 	}
-	CHECK(got && f.cls == CASIC_CLS_MSG && f.id == CASIC_ID_MSG_GPSEPH && f.len == 72u && rx.good_frames == 2u);
+	CHECK(got && f.cls == CASIC_CLS_MSG && f.id == CASIC_ID_MSG_GPSEPH && f.len == 72u && rx.good_frames == 3u);
 
 	// 5. Decode ACK-ACK, ACK-NAK, CFG-PRT, and reject corrupted checksum
 	uint8_t ack_p[4] = { CASIC_CLS_AID, CASIC_ID_AID_INI, 0, 0 };

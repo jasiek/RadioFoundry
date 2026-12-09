@@ -65,15 +65,17 @@ bool dm32_view_line(uint8_t i, char *buf, uint8_t len)
 	case 4: {
 		hrc_gps_probe_report_t g;
 		hrc_gps_probe_report(&g);
-		dl_fmt(buf, len, "gps_test_eph=aid:%s,gpseph:%s,casic:%u,ack:%u,nak:%u,badck:%u",
-			gpst_res_name(g.aid_res), gpst_res_name(g.eph_res), (unsigned)g.casic_rx,
-			(unsigned)g.casic_ack, (unsigned)g.casic_nak, (unsigned)g.casic_bad_ck);
+		dl_fmt(buf, len, "gps_test_eph=aid:%s,gpseph:%s,rtc:%u,week:%u,tow:%u,pos:%u",
+			gpst_res_name(g.aid_res), gpst_res_name(g.eph_res), (unsigned)g.rtc_ok,
+			(unsigned)g.gps_week, (unsigned)g.gps_tow, (unsigned)g.pos_ok);
 		return true;
 	}
 	case 5: {
 		hrc_gps_probe_report_t g;
 		hrc_gps_probe_report(&g);
-		dl_fmt(buf, len, "gps_test_info=sw:%s,hw:%s", g.sw[0] ? g.sw : "-", g.hw[0] ? g.hw : "-");
+		dl_fmt(buf, len, "gps_test_casic=rx:%u,ack:%u,nak:%u,badck:%u,sw:%s,hw:%s",
+			(unsigned)g.casic_rx, (unsigned)g.casic_ack, (unsigned)g.casic_nak, (unsigned)g.casic_bad_ck,
+			g.sw[0] ? g.sw : "-", g.hw[0] ? g.hw : "-");
 		return true;
 	}
 #endif

@@ -194,7 +194,6 @@ bool hrc_uart_poll_tx(uint32_t base, uint8_t c)
 	UB(base, UART_RBR) = c;
 	return true;
 }
-
 static void host_rx(uint8_t b, bool flagged)
 {
 	hrc_host_uart_rx_tap(b, flagged);

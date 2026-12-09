@@ -8,6 +8,7 @@
 //   3. Ephemeris: upload CASIC AID-INI (0x0B 0x01) and a test MSG-GPSEPH (0x08 0x07), checking ACK/NAK
 // Results are exposed via hrc_gps_probe_report() (LCD Diagnostics + debuglink view), dlog(), and UART0 when idle.
 #include "platform.h"
+#include "board.h"
 #include "config.h"
 #include "hal_time.h"
 #include "gps/gps_rx/gps_rx.h"
@@ -349,11 +350,23 @@ static void emit_uart_report(void)
 	u_flush(&o);
 
 	o.p = uart_buf;
-	u_str(&o, "3. EPHEMERIS: aid_ini=");
+	u_str(&o, "3. EPHEMERIS: rtc=");
+	u_str(&o, probe.rtc_ok ? "OK" : "NONE");
+	u_str(&o, " w=");
+	u_u32(&o, probe.gps_week);
+	u_str(&o, " tow=");
+	u_u32(&o, probe.gps_tow);
+	u_str(&o, " pos=");
+	u_str(&o, probe.pos_ok ? "Y" : "N");
+	u_str(&o, " aid_ini=");
 	u_str(&o, res_name(probe.aid_res));
 	u_str(&o, " gpseph=");
 	u_str(&o, res_name(probe.eph_res));
-	u_str(&o, " (casic rx=");
+	u_str(&o, "\r\n");
+	u_flush(&o);
+
+	o.p = uart_buf;
+	u_str(&o, "   CASIC: rx=");
 	u_u32(&o, probe.casic_rx);
 	u_str(&o, " ack=");
 	u_u32(&o, probe.casic_ack);
@@ -361,7 +374,7 @@ static void emit_uart_report(void)
 	u_u32(&o, probe.casic_nak);
 	u_str(&o, " badck=");
 	u_u32(&o, probe.casic_bad_ck);
-	u_str(&o, ")\r\n========================================\r\n");
+	u_str(&o, "\r\n========================================\r\n");
 	u_flush(&o);
 }
 
@@ -414,26 +427,45 @@ static void run_tx_probe(void)
 	dlog("gpstest: baud=%s active=%u hi_nmea=%u", res_name(probe.baud_res), (unsigned)probe.active_baud,
 		(unsigned)probe.baud_nmea);
 
-	// Step 3: Upload A-GNSS assistance (AID-INI) + test GPS ephemeris (MSG-GPSEPH)
+	// Step 3: Upload A-GNSS assistance (AID-INI with RTC time hint) + test GPS ephemeris (MSG-GPSEPH)
 	probe.state = HRC_GPST_EPH;
+	bool pos_valid = false;
 	double lat = 0.0, lon = 0.0, alt = 0.0;
 #if CONFIG_GPS
 	position_fix_t fx;
 	if (position_fix(&fx, hal_millis()) != POSITION_SRC_NONE) {
+		pos_valid = true;
 		lat = (double)fx.lat * 1e-7;
 		lon = (double)fx.lon * 1e-7;
 		alt = (fx.alt_m != POSITION_ALT_NONE) ? (double)fx.alt_m : 0.0;
 	}
 #endif
-	uint32_t tow_s = (hal_millis() / 1000u) % 604800u;
-	size_t alen = casic_build_aid_ini(tx_buf, sizeof(tx_buf), lat, lon, alt, GPS_WEEK_NOMINAL, (double)tow_s);
+	uint16_t gps_week = GPS_WEEK_NOMINAL;
+	double tow_d = (double)((hal_millis() / 1000u) % 604800u);
+	float time_acc_s = 10.0f;
+	bool rtc_valid = false;
+#if CONFIG_RTC
+	int64_t unix_s = 0;
+	if (board.rtc != NULL && board.rtc->read(&unix_s) && casic_unix_to_gps_time(unix_s, &gps_week, &tow_d)) {
+		rtc_valid = true;
+		time_acc_s = 2.0f;	// RTC is accurate within ~1-2 s (hardware-dm32.md 3.3)
+	}
+#endif
+	probe.rtc_ok = rtc_valid ? 1u : 0u;
+	probe.pos_ok = pos_valid ? 1u : 0u;
+	probe.gps_week = gps_week;
+	probe.gps_tow = (uint32_t)tow_d;
+	dlog("gpstest: time=%s week=%u tow=%u pos=%u", rtc_valid ? "rtc" : "fallback", (unsigned)gps_week,
+		(unsigned)probe.gps_tow, (unsigned)probe.pos_ok);
+
+	size_t alen = casic_build_aid_ini(tx_buf, sizeof(tx_buf), pos_valid, lat, lon, alt, gps_week, tow_d, time_acc_s);
 	if (alen != 0u) {
 		probe.aid_res = send_and_wait_ack(tx_buf, alen, CASIC_CLS_AID, CASIC_ID_AID_INI, 1200u);
 	} else {
 		probe.aid_res = HRC_GPST_RES_FAIL;
 	}
 
-	size_t elen = casic_build_gpseph_test(tx_buf, sizeof(tx_buf), 1u, GPS_WEEK_NOMINAL, tow_s);
+	size_t elen = casic_build_gpseph_test(tx_buf, sizeof(tx_buf), 1u, gps_week, probe.gps_tow);
 	if (elen != 0u) {
 		probe.eph_res = send_and_wait_ack(tx_buf, elen, CASIC_CLS_MSG, CASIC_ID_MSG_GPSEPH, 1200u);
 	} else {

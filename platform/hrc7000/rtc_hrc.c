@@ -12,6 +12,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "platform.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 #define I2C2_BASE	0x14080000u
 #define I2C_CON		REG32(I2C2_BASE + 0x00)
@@ -137,15 +139,51 @@ static bool read_time(uint8_t t[5])
 	return false;
 }
 
+static volatile bool rtc_busy;
+
+// Serialize I2C2 between tasks (debuglink RTC commands and the GPS time-hint reader) without heap allocation
+static bool rtc_lock(void)
+{
+	bool rtos = xTaskGetSchedulerState() == taskSCHEDULER_RUNNING && !hrc_in_isr();
+	for (uint32_t tries = 0; tries < 200u; tries++) {
+		bool got = false;
+		if (rtos) {
+			taskENTER_CRITICAL();
+		}
+		if (!rtc_busy) {
+			rtc_busy = true;
+			got = true;
+		}
+		if (rtos) {
+			taskEXIT_CRITICAL();
+		}
+		if (got) {
+			return true;
+		}
+		if (rtos) {
+			vTaskDelay(1);
+		}
+	}
+	return false;
+}
+
+static void rtc_unlock(void)
+{
+	rtc_busy = false;
+}
+
 static bool rtc_read(int64_t *unix_s)
 {
+	if (!rtc_lock()) {
+		return false;
+	}
 	uint8_t ccr, vstat, t[5];
 	bus_setup();
-	if (!reg_read(R_VSTAT, &vstat) || !reg_read(R_CCR, &ccr) || !(vstat & 1u) || !(ccr & CCR_RUN)) {
+	bool ok = reg_read(R_VSTAT, &vstat) && reg_read(R_CCR, &ccr) && (vstat & 1u) != 0u && (ccr & CCR_RUN) != 0u &&
+		  read_time(t);
+	rtc_unlock();
+	if (!ok) {
 		return false;		// never loaded, or lost: no time
-	}
-	if (!read_time(t)) {
-		return false;
 	}
 	uint8_t sec = t[0] & 0x3Fu, min = t[1] & 0x3Fu, hour = t[2] & 0x1Fu;
 	if (sec > 59 || min > 59 || hour > 23) {
@@ -163,12 +201,17 @@ static bool rtc_set(int64_t unix_s)
 	if (unix_s < 0 || unix_s / 86400 > 0xFFFF) {
 		return false;
 	}
+	if (!rtc_lock()) {
+		return false;
+	}
 	uint32_t day = (uint32_t)(unix_s / 86400), rem = (uint32_t)(unix_s % 86400);
 	bus_setup();
-	return reg_write(R_VSTAT, 0) && reg_write(R_LOAD_SEC, (uint8_t)(rem % 60)) &&
-	       reg_write(R_LOAD_MIN, (uint8_t)(rem / 60 % 60)) && reg_write(R_LOAD_HOUR, (uint8_t)(rem / 3600)) &&
-	       reg_write(R_LOAD_DAY_L, (uint8_t)(day & 0xFFu)) && reg_write(R_LOAD_DAY_H, (uint8_t)(day >> 8)) &&
-	       reg_write(R_CCR, CCR_RUN | CCR_LOAD) && reg_write(R_VSTAT, 1);
+	bool ok = reg_write(R_VSTAT, 0) && reg_write(R_LOAD_SEC, (uint8_t)(rem % 60)) &&
+		  reg_write(R_LOAD_MIN, (uint8_t)(rem / 60 % 60)) && reg_write(R_LOAD_HOUR, (uint8_t)(rem / 3600)) &&
+		  reg_write(R_LOAD_DAY_L, (uint8_t)(day & 0xFFu)) && reg_write(R_LOAD_DAY_H, (uint8_t)(day >> 8)) &&
+		  reg_write(R_CCR, CCR_RUN | CCR_LOAD) && reg_write(R_VSTAT, 1);
+	rtc_unlock();
+	return ok;
 }
 
 const hal_rtc_t hrc_rtc = {

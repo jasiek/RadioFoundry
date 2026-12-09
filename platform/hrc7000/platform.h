@@ -480,6 +480,10 @@ typedef struct {
 	uint8_t txt_seen;	// $GPTXT / $GNTXT replies seen
 	uint8_t cfg_prt_seen;	// CASIC CFG-PRT replies seen
 	uint8_t cfg_prt_proto;	// protoMask from CFG-PRT
+	uint8_t rtc_ok;		// 1 if AID-INI / GPSEPH time hint came from board.rtc
+	uint8_t pos_ok;		// 1 if AID-INI included a valid LLA position hint
+	uint16_t gps_week;	// GPS week sent in AID-INI / GPSEPH
+	uint32_t gps_tow;	// GPS time-of-week (s) sent in AID-INI / GPSEPH
 	uint32_t cfg_prt_baud;	// baudRate from CFG-PRT
 	uint32_t active_baud;	// active UART baud rate
 	uint32_t baud_nmea;	// valid NMEA sentences heard at the higher baud rate
